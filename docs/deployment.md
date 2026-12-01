@@ -37,10 +37,16 @@ O workflow [Checks and Pages](../.github/workflows/pages.yml) roda em pushes e p
 
 Quando essas verificações passam em um push para `main`, o job de deploy publica o artefato no GitHub Pages. Pull requests executam as verificações sem publicar. As actions oficiais estão fixadas por SHA. O resultado real pode ser consultado no workflow no GitHub Actions.
 
-Para conferir o mesmo build localmente:
+Para reproduzir localmente o build e os dois cenários de navegador selecionados pelo CI:
 
 ```sh
 npm run build -- --base=/weather-lab/
+npm run test:pages -- --grep "failed request|brand assets"
+```
+
+Para executar todos os cenários sobre esse build, incluindo os que consultam a API real, use:
+
+```sh
 npm run test:pages
 ```
 
