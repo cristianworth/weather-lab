@@ -13,7 +13,8 @@
     "test:pages": "playwright test --config playwright.pages.config.ts",
     "screenshots": "node scripts/capture-portfolio.mjs",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "verify": "npm run format:check && npm test && npm run build"
   },
   "engines": {
     "node": ">=22.12.0"
