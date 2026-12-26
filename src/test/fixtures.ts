@@ -38,3 +38,44 @@ export function makeApiForecast() {
     },
   }
 }
+
+export function makeDstForecast(
+  startDate: string,
+  count: number,
+  timezone: string,
+  offset: number,
+) {
+  const raw = makeApiForecast()
+  const start = Date.parse(`${startDate}T00:00:00Z`) / 1000 - offset
+  const dailyTimes = Array.from({ length: count }, (_, i) => start + i * 86400)
+  // Extend both ends so each civil day is complete even across a transition.
+  const times = Array.from(
+    { length: count * 24 + 48 },
+    (_, i) => start - 86400 + i * 3600,
+  )
+  return {
+    ...raw,
+    timezone,
+    utc_offset_seconds: offset,
+    hourly: {
+      time: times,
+      temperature_2m: times.map(() => 20),
+      rain: times.map(() => 0),
+      showers: times.map(() => 0),
+      precipitation_probability: times.map(() => 0),
+      weather_code: times.map(() => 0),
+    },
+    daily: {
+      time: dailyTimes,
+      weather_code: dailyTimes.map(() => 0),
+      temperature_2m_min: dailyTimes.map((_, i) => 10 + i),
+      temperature_2m_max: dailyTimes.map((_, i) => 30 + i),
+      rain_sum: dailyTimes.map(() => 2),
+      showers_sum: dailyTimes.map(() => 1),
+      precipitation_probability_max: dailyTimes.map(() => 20),
+      sunrise: dailyTimes.map((time) => time + 21600),
+      sunset: dailyTimes.map((time) => time + 64800),
+      uv_index_max: dailyTimes.map(() => 5),
+    },
+  }
+}

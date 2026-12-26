@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import * as weather from './lib/weather'
-import { makeApiForecast } from './test/fixtures'
+import { makeApiForecast, makeDstForecast } from './test/fixtures'
 
 vi.mock('./lib/weather', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./lib/weather')>()
@@ -47,6 +47,34 @@ describe('weather dashboard', () => {
     await user.click(screen.getByText('Ver dados e entender as medidas'))
     const table = screen.getByRole('table')
     expect(within(table).getAllByRole('row')).toHaveLength(25)
+  })
+
+  it('selects every civil day through the Sydney fall transition', async () => {
+    const forecast = weather.parseForecast(
+      makeDstForecast('2026-04-03', 6, 'Australia/Sydney', 39600),
+    )
+    vi.mocked(weather.getForecast).mockResolvedValue(forecast)
+    const user = userEvent.setup()
+    render(<App />)
+    const week = await screen.findByRole('region', {
+      name: 'Previsão para sete dias',
+    })
+    const buttons = within(week).getAllByRole('button')
+    expect(buttons).toHaveLength(6)
+    for (const [index, button] of buttons.entries()) {
+      await user.click(button)
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+      expect(button).toHaveTextContent(
+        `${String(index + 3).padStart(2, '0')}/04`,
+      )
+    }
+    await user.click(buttons[2])
+    expect(screen.getByText(/janela fixa de 24 horas/)).toBeVisible()
+    expect(buttons[2]).toHaveTextContent('32°')
+    await user.click(screen.getByText('Ver dados e entender as medidas'))
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(
+      26,
+    )
   })
 
   it('saves favorites, restores preferences after remount and removes a favorite', async () => {

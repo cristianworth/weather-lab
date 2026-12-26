@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { makeApiForecast } from '../test/fixtures'
+import { makeApiForecast, makeDstForecast } from '../test/fixtures'
 import {
   dateKey,
   DEFAULT_LOCATION,
@@ -62,6 +62,41 @@ describe('forecast contract', () => {
     expect(
       dateKey(Date.parse('2026-10-22T01:00:00Z') / 1000, 'America/Sao_Paulo'),
     ).toBe('2026-10-21')
+  })
+
+  it.each([
+    ['2026-10-01', 7, 'Australia/Sydney', 39600, '2026-10-04', 23],
+    ['2026-04-03', 6, 'Australia/Sydney', 39600, '2026-04-05', 25],
+    ['2026-10-30', 6, 'America/New_York', -18000, '2026-11-01', 25],
+  ])(
+    'preserves civil dates and provider aggregates across DST %s',
+    (start, count, zone, offset, transition, hours) => {
+      const forecast = parseForecast(
+        makeDstForecast(start, count, zone, offset),
+      )
+      const expected = Array.from({ length: count }, (_, i) =>
+        new Date(Date.parse(`${start}T00:00:00Z`) + i * 86400000)
+          .toISOString()
+          .slice(0, 10),
+      )
+      expect(forecast.days.map((day) => day.date)).toEqual(expected)
+      expect(hoursForDay(forecast, transition)).toHaveLength(hours)
+      const index = expected.indexOf(transition)
+      expect(forecast.days[index]).toMatchObject({
+        min: 10 + index,
+        max: 30 + index,
+        rain: 3,
+        aggregateWindowDiffers: true,
+      })
+    },
+  )
+
+  it('handles a missing offset safely and rejects inconsistent daily dates', () => {
+    const raw = makeApiForecast()
+    const { utc_offset_seconds: _offset, ...legacy } = raw
+    expect(parseForecast(legacy).days[0].date).toBe('2026-10-22')
+    raw.daily.time[1] = raw.daily.time[0]
+    expect(() => parseForecast(raw)).toThrow('inconsistentes')
   })
 
   it('converts units without changing the stored Celsius values', () => {

@@ -569,10 +569,10 @@ export default function App() {
                         </span>
                         <span className="day-date">
                           {new Intl.DateTimeFormat('pt-BR', {
-                            timeZone: data.timezone,
+                            timeZone: 'UTC',
                             day: '2-digit',
                             month: '2-digit',
-                          }).format(new Date(day.time * 1000))}
+                          }).format(new Date(`${day.date}T12:00:00Z`))}
                         </span>
                         <WeatherIcon code={day.code} size={34} />
                         <span className="day-temperatures">
@@ -599,12 +599,20 @@ export default function App() {
                       </span>
                       <span>
                         {new Intl.DateTimeFormat('pt-BR', {
-                          timeZone: data.timezone,
+                          timeZone: 'UTC',
                           day: 'numeric',
                           month: 'long',
-                        }).format(new Date(selectedDay.time * 1000))}
+                        }).format(new Date(`${selectedDay.date}T12:00:00Z`))}
                       </span>
                     </div>
+                    {selectedDay.aggregateWindowDiffers && (
+                      <p>
+                        Os totais e extremos diários do provedor usam uma janela
+                        fixa de 24 horas com o deslocamento de fuso da consulta;
+                        os horários abaixo seguem o dia civil local e podem
+                        cobrir um intervalo diferente.
+                      </p>
+                    )}
                     <ForecastChart
                       key={selectedDay.date}
                       hours={selectedHours}
