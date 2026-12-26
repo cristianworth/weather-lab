@@ -13,6 +13,7 @@ export default function LocationSearch({
     'idle' | 'loading' | 'success' | 'error'
   >('idle')
   const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const root = useRef<HTMLDivElement>(null)
@@ -59,7 +60,14 @@ export default function LocationSearch({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [query])
+  }, [query, attempt])
+
+  const retry = () => {
+    if (status !== 'error') return
+    setOpen(true)
+    input.current?.focus()
+    setAttempt((value) => value + 1)
+  }
 
   const select = (location: Location) => {
     onSelect(location)
@@ -143,7 +151,16 @@ export default function LocationSearch({
                 localidades…
               </>
             ) : status === 'error' ? (
-              error
+              <>
+                <span>{error}</span>
+                <button
+                  type="button"
+                  className="text-button search-retry"
+                  onClick={retry}
+                >
+                  Tentar novamente
+                </button>
+              </>
             ) : results.length ? (
               'Selecione uma localidade'
             ) : (
