@@ -95,6 +95,59 @@ test('mobile layout, selected day, rain chart and dark mode', async ({
   })
 })
 
+test('offline mobile layout, rain chart, dark mode and axe accessibility', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url())
+    return url.hostname === '127.0.0.1' || url.hostname === 'localhost'
+      ? route.continue()
+      : route.abort()
+  })
+  await page.route('https://api.open-meteo.com/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(makeApiForecast()),
+    }),
+  )
+  await page.goto('./')
+  await expect(
+    page.getByRole('region', { name: 'Condições atuais' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: /^Amanhã,/ }).click()
+  await expect(page.getByRole('button', { name: /^Amanhã,/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.getByRole('button', { name: 'Chuva', exact: true }).click()
+  await expect(
+    page.getByText('Chuva acumulada na hora anterior (mm)'),
+  ).toBeVisible()
+
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') {
+      await page.getByRole('button', { name: 'Modo escuro' }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    }
+    const width = await page.evaluate(() => ({
+      content: document.documentElement.scrollWidth,
+      viewport: innerWidth,
+    }))
+    expect(width.content).toBeLessThanOrEqual(width.viewport)
+    const accessibility = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa'])
+      .analyze()
+    expect(
+      accessibility.violations.map((issue) => ({
+        id: issue.id,
+        nodes: issue.nodes.map((node) => node.target),
+      })),
+    ).toEqual([])
+  }
+})
+
 test('failed request can be retried without sample data appearing', async ({
   page,
 }) => {
