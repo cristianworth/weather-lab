@@ -14,3 +14,8 @@ Este é um projeto pessoal de Cristian. Em 22/10/2026, ele substituiu a tutoria 
 - Configure o `.gitignore` antes do primeiro commit. Mantenha credenciais, dependências, builds, resultados brutos, capturas temporárias e temporários fora do histórico. Capturas selecionadas em `docs/images/` são assets de portfólio explicitamente autorizados e devem ser versionadas. A versão exibida vem do `package.json`.
 - Mantenha `docs/checkpoint.md` curto e atualizado com etapa, decisões e pendências. Explique verificações e limitações; não apresente documentação consultada como teste executado.
 - No fechamento de uma entrega, apresente, quando aplicável, como testar; depois Workflow; por último TL;DR. Uma pergunta de continuidade não é obrigatória.
+
+## Verificação offline para agentes
+
+- Antes de concluir qualquer entrega, execute `npm run verify` (`format:check`, testes Vitest e `tsc --noEmit && vite build`).
+- Testes unitários devem rodar 100% offline, reutilizando os dados determinísticos de `src/test/fixtures.ts` em vez de chamadas de rede reais.
