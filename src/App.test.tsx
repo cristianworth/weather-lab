@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -282,12 +283,15 @@ describe('weather dashboard', () => {
     const option = await screen.findByRole('option')
     expect(option).toHaveTextContent('Curitiba')
 
-    resolveFirst([staleCity])
-    await waitFor(() => {
-      const options = screen.getAllByRole('option')
-      expect(options).toHaveLength(1)
-      expect(options[0]).toHaveTextContent('Curitiba')
+    await act(async () => {
+      resolveFirst([staleCity])
+      await Promise.resolve()
     })
+
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(1)
+    expect(options[0]).toHaveTextContent('Curitiba')
+    expect(screen.queryByText('Cuiabá')).not.toBeInTheDocument()
   })
 
   it('ignores a late geolocation success after manual city selection', async () => {
