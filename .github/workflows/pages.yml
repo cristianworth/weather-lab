@@ -37,8 +37,8 @@ jobs:
         run: npm run build -- --base=/weather-lab/
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Verify production paths, brand and recovery
-        run: npm run test:pages -- --grep "failed request|brand assets"
+      - name: Verify production paths, brand, recovery and mobile accessibility
+        run: npm run test:pages -- --grep "failed request|brand assets|offline mobile"
         env:
           PLAYWRIGHT_CHANNEL: chromium
       - name: Upload site artifact
