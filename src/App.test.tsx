@@ -144,8 +144,18 @@ describe('weather dashboard', () => {
     expect(screen.getByRole('combobox')).toHaveValue('')
   })
 
-  it('survives invalid local data and a denied geolocation request', async () => {
+  it('survives invalid local data and a denied geolocation request while keeping search usable', async () => {
     localStorage.setItem('weather-lab.location', '{corrupt')
+    const city: weather.Location = {
+      id: 1,
+      name: 'Curitiba',
+      latitude: -25.42,
+      longitude: -49.27,
+      country: 'Brasil',
+      countryCode: 'BR',
+      region: 'Paraná',
+    }
+    vi.mocked(weather.searchLocations).mockResolvedValue([city])
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,
       value: {
@@ -162,6 +172,224 @@ describe('weather dashboard', () => {
       'A localização não foi permitida',
     )
     expect(screen.getByRole('heading', { name: 'São Paulo, BR' })).toBeVisible()
+
+    await user.type(
+      screen.getByRole('combobox', { name: 'Buscar cidade' }),
+      'Curitiba',
+    )
+    await screen.findByRole('option')
+    await user.keyboard('{ArrowDown}{Enter}')
+    await screen.findByRole('heading', { name: 'Curitiba, BR' })
+  })
+
+  it('retries the same location search via keyboard after an error and preserves AbortController', async () => {
+    const city: weather.Location = {
+      id: 10,
+      name: 'Florianópolis',
+      latitude: -27.59,
+      longitude: -48.54,
+      country: 'Brasil',
+      countryCode: 'BR',
+      region: 'Santa Catarina',
+    }
+    vi.mocked(weather.searchLocations)
+      .mockRejectedValueOnce(new Error('Falha temporária na busca.'))
+      .mockResolvedValueOnce([city])
+    const user = userEvent.setup()
+    render(<App />)
+    const combobox = screen.getByRole('combobox', { name: 'Buscar cidade' })
+    await user.type(combobox, 'Florianópolis')
+
+    const retryButton = await screen.findByRole('button', {
+      name: 'Tentar novamente',
+    })
+    expect(screen.getByText('Falha temporária na busca.')).toBeVisible()
+    expect(combobox).toHaveValue('Florianópolis')
+
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Limpar busca' })).toHaveFocus()
+    await user.tab()
+    expect(retryButton).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    expect(combobox).toHaveFocus()
+
+    const option = await screen.findByRole('option')
+    expect(option).toHaveTextContent('Florianópolis')
+    expect(option).toHaveTextContent('Santa Catarina, Brasil')
+    expect(vi.mocked(weather.searchLocations)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(weather.searchLocations).mock.calls[0]?.[0]).toBe(
+      'Florianópolis',
+    )
+    expect(vi.mocked(weather.searchLocations).mock.calls[1]?.[0]).toBe(
+      'Florianópolis',
+    )
+    expect(
+      vi.mocked(weather.searchLocations).mock.calls[0]?.[1],
+    ).toBeInstanceOf(AbortSignal)
+    expect(
+      vi.mocked(weather.searchLocations).mock.calls[1]?.[1],
+    ).toBeInstanceOf(AbortSignal)
+    expect(vi.mocked(weather.searchLocations).mock.calls[1]?.[1]).not.toBe(
+      vi.mocked(weather.searchLocations).mock.calls[0]?.[1],
+    )
+
+    await user.keyboard('{ArrowDown}{Enter}')
+    await screen.findByRole('heading', { name: 'Florianópolis, BR' })
+  })
+
+  it('ignores aborted and out-of-order location search responses', async () => {
+    let resolveFirst!: (value: weather.Location[]) => void
+    let firstSignal!: AbortSignal
+    const latestCity: weather.Location = {
+      id: 11,
+      name: 'Curitiba',
+      latitude: -25.42,
+      longitude: -49.27,
+      country: 'Brasil',
+      countryCode: 'BR',
+      region: 'Paraná',
+    }
+    const staleCity: weather.Location = {
+      id: 12,
+      name: 'Cuiabá',
+      latitude: -15.6,
+      longitude: -56.1,
+      country: 'Brasil',
+      countryCode: 'BR',
+      region: 'Mato Grosso',
+    }
+    vi.mocked(weather.searchLocations)
+      .mockImplementationOnce((_query, signal) => {
+        firstSignal = signal!
+        return new Promise((resolve) => {
+          resolveFirst = resolve
+        })
+      })
+      .mockResolvedValueOnce([latestCity])
+
+    const user = userEvent.setup()
+    render(<App />)
+    const combobox = screen.getByRole('combobox', { name: 'Buscar cidade' })
+    await user.type(combobox, 'Cu')
+    await waitFor(() =>
+      expect(vi.mocked(weather.searchLocations)).toHaveBeenCalledTimes(1),
+    )
+
+    await user.type(combobox, 'ritiba')
+    expect(firstSignal.aborted).toBe(true)
+
+    const option = await screen.findByRole('option')
+    expect(option).toHaveTextContent('Curitiba')
+
+    resolveFirst([staleCity])
+    await waitFor(() => {
+      const options = screen.getAllByRole('option')
+      expect(options).toHaveLength(1)
+      expect(options[0]).toHaveTextContent('Curitiba')
+    })
+  })
+
+  it('ignores a late geolocation success after manual city selection', async () => {
+    let onSuccess!: PositionCallback
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((success) => {
+          onSuccess = success
+        }),
+      },
+    })
+    const city: weather.Location = {
+      id: 13,
+      name: 'Curitiba',
+      latitude: -25.42,
+      longitude: -49.27,
+      country: 'Brasil',
+      countryCode: 'BR',
+      region: 'Paraná',
+    }
+    vi.mocked(weather.searchLocations).mockResolvedValue([city])
+
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('region', { name: 'Condições atuais' })
+    await user.click(
+      screen.getByRole('button', { name: 'Usar minha localização' }),
+    )
+
+    await user.type(
+      screen.getByRole('combobox', { name: 'Buscar cidade' }),
+      'Curitiba',
+    )
+    await screen.findByRole('option')
+    await user.keyboard('{ArrowDown}{Enter}')
+    await screen.findByRole('heading', { name: 'Curitiba, BR' })
+
+    const forecastCallsBeforeLateGeo = vi.mocked(weather.getForecast).mock.calls
+      .length
+    onSuccess({
+      coords: {
+        latitude: -30.03,
+        longitude: -51.23,
+      },
+    } as GeolocationPosition)
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { name: 'Curitiba, BR' }),
+      ).toBeVisible(),
+    )
+    expect(
+      screen.queryByRole('heading', { name: /Minha localização/ }),
+    ).not.toBeInTheDocument()
+    expect(vi.mocked(weather.getForecast)).toHaveBeenCalledTimes(
+      forecastCallsBeforeLateGeo,
+    )
+  })
+
+  it('ignores a late geolocation error after manual city selection', async () => {
+    let onError!: PositionErrorCallback
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((_success, failure) => {
+          onError = failure!
+        }),
+      },
+    })
+    const city: weather.Location = {
+      id: 14,
+      name: 'Recife',
+      latitude: -8.05,
+      longitude: -34.88,
+      country: 'Brasil',
+      countryCode: 'BR',
+      region: 'Pernambuco',
+    }
+    vi.mocked(weather.searchLocations).mockResolvedValue([city])
+
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('region', { name: 'Condições atuais' })
+    await user.click(
+      screen.getByRole('button', { name: 'Usar minha localização' }),
+    )
+
+    await user.type(
+      screen.getByRole('combobox', { name: 'Buscar cidade' }),
+      'Recife',
+    )
+    await screen.findByRole('option')
+    await user.keyboard('{ArrowDown}{Enter}')
+    await screen.findByRole('heading', { name: 'Recife, BR' })
+
+    onError({ code: 2 } as GeolocationPositionError)
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Recife, BR' })).toBeVisible(),
+    )
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('ignores a superseded city response even if it finishes after the next request', async () => {
