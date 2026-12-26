@@ -71,6 +71,19 @@ describe('forecast contract', () => {
     expect(weatherDescription(999).label).toBe('Condição indisponível')
   })
 
+  it('limits location text fields while accepting boundary lengths', () => {
+    const limits = { name: 120, country: 100, region: 100, countryCode: 100 }
+    for (const [field, limit] of Object.entries(limits)) {
+      expect(
+        isLocation({ ...DEFAULT_LOCATION, [field]: 'a'.repeat(limit) }),
+      ).toBe(true)
+      expect(
+        isLocation({ ...DEFAULT_LOCATION, [field]: 'a'.repeat(limit + 1) }),
+      ).toBe(false)
+    }
+    expect(isLocation({ ...DEFAULT_LOCATION, region: 123 })).toBe(false)
+  })
+
   it('rejects corrupted or out-of-range persisted locations', () => {
     expect(isLocation({ ...DEFAULT_LOCATION, latitude: 120 })).toBe(false)
     expect(isLocation({ ...DEFAULT_LOCATION, longitude: NaN })).toBe(false)
@@ -88,6 +101,50 @@ describe('weather requests', () => {
       }),
     )
     expect(await searchLocations('notfound')).toEqual([])
+  })
+
+  it('skips malformed search items and uses deterministic IDs for missing or non-finite IDs', async () => {
+    const city = {
+      name: 'City',
+      latitude: 12.34567,
+      longitude: -45.67891,
+      country: 'Country',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          results: [
+            null,
+            city,
+            [],
+            42,
+            { ...city, id: 123 },
+            { ...city, id: Infinity },
+            { ...city, latitude: null },
+          ],
+        }),
+      }),
+    )
+    const results = await searchLocations('city')
+    expect(results.map((item) => item.id)).toEqual([
+      '12.3457,-45.6789',
+      123,
+      '12.3457,-45.6789',
+    ])
+    expect(results.every((item) => item.id !== '')).toBe(true)
+  })
+
+  it('trims and limits the search query before sending it', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue({ ok: true, json: async () => ({}) })
+    vi.stubGlobal('fetch', fetchMock)
+    await searchLocations(`  ${'a'.repeat(110)}  `)
+    expect(new URL(fetchMock.mock.calls[0][0]).searchParams.get('name')).toBe(
+      'a'.repeat(100),
+    )
   })
 
   it('distinguishes rate limiting from an empty forecast', async () => {

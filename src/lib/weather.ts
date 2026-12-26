@@ -78,7 +78,14 @@ export function isLocation(value: unknown): value is Location {
     (typeof item.id === 'string' || typeof item.id === 'number') &&
     typeof item.name === 'string' &&
     !!item.name.trim() &&
+    item.name.trim().length <= 120 &&
     typeof item.country === 'string' &&
+    item.country.length <= 100 &&
+    (item.region === undefined ||
+      (typeof item.region === 'string' && item.region.length <= 100)) &&
+    (item.countryCode === undefined ||
+      (typeof item.countryCode === 'string' &&
+        item.countryCode.length <= 100)) &&
     typeof item.latitude === 'number' &&
     Number.isFinite(item.latitude) &&
     Math.abs(item.latitude) <= 90 &&
@@ -316,7 +323,7 @@ export async function searchLocations(
   signal?: AbortSignal,
 ): Promise<Location[]> {
   const params = new URLSearchParams({
-    name: query.trim(),
+    name: query.trim().slice(0, 100),
     count: '6',
     language: 'pt',
     format: 'json',
@@ -331,12 +338,16 @@ export async function searchLocations(
   if (!Array.isArray(data.results))
     throw new Error('A busca retornou um formato inesperado. Tente novamente.')
   return data.results.flatMap((raw) => {
-    const item = object(raw)
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+    const item = raw as JsonObject
+    const latitude = finite(item.latitude)
+    const longitude = finite(item.longitude)
+    if (latitude === null || longitude === null) return []
     const location: Location = {
-      id: typeof item.id === 'number' ? item.id : '',
+      id: finite(item.id) ?? `${latitude.toFixed(4)},${longitude.toFixed(4)}`,
       name: typeof item.name === 'string' ? item.name : '',
-      latitude: item.latitude as number,
-      longitude: item.longitude as number,
+      latitude,
+      longitude,
       country:
         typeof item.country === 'string'
           ? item.country
