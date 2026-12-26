@@ -39,6 +39,7 @@ export interface DayForecast {
   sunrise: number | null
   sunset: number | null
   uv: number | null
+  aggregateWindowDiffers?: boolean
 }
 
 export interface Forecast {
@@ -119,10 +120,10 @@ export function dayLabel(day: DayForecast, timezone: string, index?: number) {
   if (index === 0) return 'Hoje'
   if (index === 1) return 'Amanhã'
   const label = new Intl.DateTimeFormat('pt-BR', {
-    timeZone: timezone,
+    timeZone: 'UTC',
     weekday: 'short',
   })
-    .format(new Date(day.time * 1000))
+    .format(new Date(`${day.date}T12:00:00Z`))
     .replace('.', '')
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
@@ -245,6 +246,39 @@ export function parseForecast(raw: unknown): Forecast {
       series(daily, name, (daily.time as unknown[]).length),
     ]),
   )
+  const offset =
+    data.utc_offset_seconds === undefined
+      ? null
+      : finite(data.utc_offset_seconds)
+  if (
+    data.utc_offset_seconds !== undefined &&
+    (offset === null || !Number.isInteger(offset) || Math.abs(offset) > 86400)
+  )
+    throw new Error('O deslocamento de fuso recebido não é válido.')
+  const dates = (daily.time as number[]).map((time) =>
+    offset === null ? dateKey(time, timezone) : dateKey(time + offset, 'UTC'),
+  )
+  if (
+    dates.some(
+      (date, i) =>
+        i > 0 &&
+        Date.parse(`${date}T00:00:00Z`) -
+          Date.parse(`${dates[i - 1]}T00:00:00Z`) !==
+          86400000,
+    )
+  )
+    throw new Error(
+      'As datas da previsão diária são inconsistentes. Tente atualizar os dados.',
+    )
+  if (
+    offset !== null &&
+    (daily.time as number[]).some(
+      (time) => (((time + offset) % 86400) + 86400) % 86400 !== 0,
+    )
+  )
+    throw new Error(
+      'Os horários da previsão diária são inconsistentes. Tente atualizar os dados.',
+    )
   return {
     timezone,
     fetchedAt: Date.now(),
@@ -266,7 +300,14 @@ export function parseForecast(raw: unknown): Forecast {
     })),
     days: (daily.time as number[]).map((time, i) => ({
       time,
-      date: dateKey(time, timezone),
+      date: dates[i],
+      aggregateWindowDiffers:
+        offset !== null &&
+        (dateKey(time, timezone) !== dates[i] ||
+          localTime(time, timezone) !== '00:00' ||
+          dateKey(time + 86400, timezone) !==
+            dateKey(time + offset + 86400, 'UTC') ||
+          localTime(time + 86400, timezone) !== '00:00'),
       min: finite(d.temperature_2m_min[i]),
       max: finite(d.temperature_2m_max[i]),
       rain: sum(d.rain_sum[i], d.showers_sum[i]),
